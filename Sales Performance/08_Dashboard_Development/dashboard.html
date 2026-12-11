@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sales Performance Analytics — PostgreSQL & Power BI Project</title>
+<style>
+  :root {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #293548;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8; --accent-2: #818cf8;
+    --green: #34d399; --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; padding: 24px; }
+  .container { max-width: 1380px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
+  h1 { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.02em; }
+  .subtitle { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: var(--accent); padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; }
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  select { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+  .kpi-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi-value { font-size: 1.7rem; font-weight: 700; margin-top: 6px; color: #fff; }
+  .kpi-sub { font-size: 0.8rem; color: var(--green); margin-top: 4px; }
+  .kpi-sub.warn { color: var(--amber); }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 20px; margin-bottom: 20px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  .card-title { font-size: 1rem; font-weight: 600; margin-bottom: 4px; }
+  .card-desc { color: var(--muted); font-size: 0.82rem; margin-bottom: 16px; }
+  .chart-box { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:hover td { background: rgba(255,255,255,0.03); }
+  .bar-bg { background: var(--surface-2); border-radius: 999px; height: 8px; width: 100%; overflow: hidden; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 999px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; background: rgba(129, 140, 248, 0.16); color: #c7d2fe; }
+  .etl-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 10px; }
+  .etl-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .etl-box .val { font-size: 1.2rem; font-weight: 700; }
+  .etl-box .lbl { font-size: 0.78rem; color: var(--muted); }
+  @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } body { padding: 14px; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Sales Performance Executive Dashboard</h1>
+      <div class="subtitle">PostgreSQL + Python + Power BI Model &bull; Dataset: <code>All_Data.csv</code> (186,850 raw lines)</div>
+    </div>
+    <div class="controls">
+      <span class="badge">Star Schema &bull; Verified Snapshot</span>
+      <select id="categoryFilter"><option value="ALL">All Categories</option></select>
+    </div>
+  </header>
+
+  <section class="kpi-grid" id="kpiGrid"></section>
+
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-title">Monthly Revenue Trend (2019–2020)</div>
+      <div class="card-desc">Peak month: Dec 2019 ($4.61M) &bull; Holiday Q4 drives 33.4% of annual revenue</div>
+      <div class="chart-box" id="monthlyChart"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Hourly Order &amp; Revenue Heatmap (00:00–23:00)</div>
+      <div class="card-desc">Dual peaks at 12:00 PM ($2.31M) and 7:00 PM ($2.41M)</div>
+      <div class="chart-box" id="hourlyChart"></div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-title">Top Cities Leaderboard</div>
+      <div class="card-desc">10 US cities (Portland, OR &amp; Portland, ME separated cleanly)</div>
+      <table id="citiesTable"></table>
+    </div>
+    <div class="card">
+      <div class="card-title">Top 10 Frequently Bought Together Pairs (Market Basket)</div>
+      <div class="card-desc">Co-purchased items inside the same <code>order_id</code></div>
+      <table id="basketTable"></table>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom: 20px;">
+    <div class="card-title">Product Performance &amp; Pareto (80/20) Contribution</div>
+    <div class="card-desc">Filter by category above to inspect individual product performance</div>
+    <table id="productsTable"></table>
+  </section>
+
+  <section class="card">
+    <div class="card-title">Data Quality &amp; Quarantine Summary (PostgreSQL <code>reject</code> / Python)</div>
+    <div class="card-desc">1,164 invalid or duplicate lines quarantined out of 186,850 raw lines</div>
+    <div class="etl-strip" id="etlStrip"></div>
+  </section>
+</div>
+
+<script>
+const DATA = {
+  summary: {
+    raw_rows: 186850, clean_rows: 185686, rejected_rows: 1164,
+    blank_rows: 545, repeated_headers: 355, exact_duplicates: 264,
+    total_orders: 178437, total_units: 208812, total_revenue: 34465537.94, avg_order_value: 193.15
+  },
+  monthly: [
+    { year_month: "2019-01", revenue: 1812742.87 }, { year_month: "2019-02", revenue: 2200078.08 },
+    { year_month: "2019-03", revenue: 2804973.35 }, { year_month: "2019-04", revenue: 3389217.98 },
+    { year_month: "2019-05", revenue: 3150616.23 }, { year_month: "2019-06", revenue: 2576280.15 },
+    { year_month: "2019-07", revenue: 2646461.32 }, { year_month: "2019-08", revenue: 2241083.37 },
+    { year_month: "2019-09", revenue: 2094465.69 }, { year_month: "2019-10", revenue: 3734777.86 },
+    { year_month: "2019-11", revenue: 3197875.05 }, { year_month: "2019-12", revenue: 4608295.70 },
+    { year_month: "2020-01", revenue: 8670.29 }
+  ],
+  hourly: [
+    { order_hour: 0, total_revenue: 713548.66 }, { order_hour: 1, total_revenue: 460563.90 },
+    { order_hour: 2, total_revenue: 234839.45 }, { order_hour: 3, total_revenue: 145742.94 },
+    { order_hour: 4, total_revenue: 162546.07 }, { order_hour: 5, total_revenue: 230664.87 },
+    { order_hour: 6, total_revenue: 447963.01 }, { order_hour: 7, total_revenue: 744067.32 },
+    { order_hour: 8, total_revenue: 1192309.20 }, { order_hour: 9, total_revenue: 1638784.04 },
+    { order_hour: 10, total_revenue: 1942988.08 }, { order_hour: 11, total_revenue: 2296619.84 },
+    { order_hour: 12, total_revenue: 2314359.85 }, { order_hour: 13, total_revenue: 2152369.98 },
+    { order_hour: 14, total_revenue: 2082513.70 }, { order_hour: 15, total_revenue: 1940623.20 },
+    { order_hour: 16, total_revenue: 1902523.20 }, { order_hour: 17, total_revenue: 2126553.97 },
+    { order_hour: 18, total_revenue: 2218374.01 }, { order_hour: 19, total_revenue: 2411971.14 },
+    { order_hour: 20, total_revenue: 2280784.36 }, { order_hour: 21, total_revenue: 2040790.48 },
+    { order_hour: 22, total_revenue: 1606243.85 }, { order_hour: 23, total_revenue: 1177792.82 }
+  ],
+  cities: [
+    { city: "San Francisco", state_code: "CA", total_orders: 42898, total_revenue: 8254743.55 },
+    { city: "Los Angeles",   state_code: "CA", total_orders: 28498, total_revenue: 5448304.28 },
+    { city: "New York City", state_code: "NY", total_orders: 23848, total_revenue: 4661867.14 },
+    { city: "Boston",        state_code: "MA", total_orders: 19092, total_revenue: 3658627.65 },
+    { city: "Atlanta",       state_code: "GA", total_orders: 14253, total_revenue: 2794199.07 },
+    { city: "Dallas",        state_code: "TX", total_orders: 14240, total_revenue: 2765373.96 },
+    { city: "Seattle",       state_code: "WA", total_orders: 14119, total_revenue: 2745046.02 },
+    { city: "Portland",      state_code: "OR", total_orders: 9617,  total_revenue: 1870010.56 },
+    { city: "Austin",        state_code: "TX", total_orders: 9509,  total_revenue: 1818044.33 },
+    { city: "Portland",      state_code: "ME", total_orders: 2363,  total_revenue: 449321.38 }
+  ],
+  products: [
+    { product_name: "Macbook Pro Laptop",         category: "Laptops",         list_price: 1700.00, total_units_sold: 4725,  total_revenue: 8032500.00 },
+    { product_name: "iPhone",                     category: "Phones",          list_price: 700.00,  total_units_sold: 6847,  total_revenue: 4792900.00 },
+    { product_name: "ThinkPad Laptop",            category: "Laptops",         list_price: 999.99,  total_units_sold: 4128,  total_revenue: 4127958.72 },
+    { product_name: "Google Phone",               category: "Phones",          list_price: 600.00,  total_units_sold: 5529,  total_revenue: 3317400.00 },
+    { product_name: "27in 4K Gaming Monitor",     category: "Monitors",        list_price: 389.99,  total_units_sold: 6239,  total_revenue: 2433147.61 },
+    { product_name: "34in Ultrawide Monitor",     category: "Monitors",        list_price: 379.99,  total_units_sold: 6192,  total_revenue: 2352898.08 },
+    { product_name: "Apple Airpods Headphones",   category: "Audio",           list_price: 150.00,  total_units_sold: 15637, total_revenue: 2345550.00 },
+    { product_name: "Flatscreen TV",              category: "TV & Home",       list_price: 300.00,  total_units_sold: 4813,  total_revenue: 1443900.00 },
+    { product_name: "Bose SoundSport Headphones", category: "Audio",           list_price: 99.99,   total_units_sold: 13430, total_revenue: 1342865.70 },
+    { product_name: "27in FHD Monitor",           category: "Monitors",        list_price: 149.99,  total_units_sold: 7541,  total_revenue: 1131074.59 },
+    { product_name: "Vareebadd Phone",            category: "Phones",          list_price: 400.00,  total_units_sold: 2068,  total_revenue: 827200.00 },
+    { product_name: "20in Monitor",               category: "Monitors",        list_price: 109.99,  total_units_sold: 4126,  total_revenue: 453818.74 },
+    { product_name: "LG Washing Machine",         category: "Appliances",      list_price: 600.00,  total_units_sold: 666,   total_revenue: 399600.00 },
+    { product_name: "LG Dryer",                   category: "Appliances",      list_price: 600.00,  total_units_sold: 646,   total_revenue: 387600.00 },
+    { product_name: "Lightning Charging Cable",   category: "Charging Cables", list_price: 14.95,   total_units_sold: 23169, total_revenue: 346376.55 },
+    { product_name: "USB-C Charging Cable",       category: "Charging Cables", list_price: 11.95,   total_units_sold: 23931, total_revenue: 285975.45 },
+    { product_name: "Wired Headphones",           category: "Audio",           list_price: 11.99,   total_units_sold: 20524, total_revenue: 246082.76 },
+    { product_name: "AA Batteries (4-pack)",      category: "Batteries",       list_price: 3.84,    total_units_sold: 27615, total_revenue: 106041.60 },
+    { product_name: "AAA Batteries (4-pack)",     category: "Batteries",       list_price: 2.99,    total_units_sold: 30986, total_revenue: 92648.14 }
+  ],
+  market_basket: [
+    { product_a: "iPhone",                     product_b: "Lightning Charging Cable", count: 1011 },
+    { product_a: "Google Phone",               product_b: "USB-C Charging Cable",     count: 997 },
+    { product_a: "iPhone",                     product_b: "Wired Headphones",         count: 462 },
+    { product_a: "Google Phone",               product_b: "Wired Headphones",         count: 422 },
+    { product_a: "Apple Airpods Headphones",   product_b: "iPhone",                   count: 373 },
+    { product_a: "USB-C Charging Cable",       product_b: "Vareebadd Phone",          count: 368 },
+    { product_a: "Bose SoundSport Headphones", product_b: "Google Phone",             count: 228 },
+    { product_a: "USB-C Charging Cable",       product_b: "Wired Headphones",         count: 203 },
+    { product_a: "Vareebadd Phone",            product_b: "Wired Headphones",         count: 149 },
+    { product_a: "Lightning Charging Cable",   product_b: "Wired Headphones",         count: 129 }
+  ]
+};
+
+const fmtMoney = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtShort = n => n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : "$" + (n / 1e3).toFixed(0) + "K";
+const fmtInt = n => n.toLocaleString("en-US");
+
+function renderKPIs() {
+  const s = DATA.summary;
+  const kpis = [
+    { label: "Total Realized Revenue", value: fmtMoney(s.total_revenue), sub: "Across 178,437 unique orders" },
+    { label: "Total Units Sold", value: fmtInt(s.total_units), sub: "19 SKUs across 8 categories" },
+    { label: "Average Order Value", value: fmtMoney(s.avg_order_value), sub: "Mean basket value per order" },
+    { label: "Data Cleanliness Rate", value: ((s.clean_rows / s.raw_rows) * 100).toFixed(2) + "%", sub: `${fmtInt(s.rejected_rows)} dirty/dup rows quarantined`, warn: true }
+  ];
+  document.getElementById("kpiGrid").innerHTML = kpis.map(k => `<div class="kpi-card"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}</div><div class="kpi-sub ${k.warn ? 'warn' : ''}">${k.sub}</div></div>`).join("");
+}
+
+function renderBarSVG(id, items, labelKey, valKey, color) {
+  const W = 620, H = 220, padL = 52, padB = 34, padT = 18, padR = 12, cw = W - padL - padR, ch = H - padT - padB;
+  const maxVal = Math.max(...items.map(d => d[valKey])), bw = cw / items.length;
+  let bars = "", labels = "";
+  items.forEach((d, i) => {
+    const h = (d[valKey] / maxVal) * ch, x = padL + i * bw + bw * 0.16, y = padT + ch - h, w = Math.max(bw * 0.68, 4);
+    bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${color}" opacity="0.9"><title>${d[labelKey]}: ${fmtMoney(d[valKey])}</title></rect>`;
+    if (items.length <= 14 || i % 2 === 0) {
+      const lbl = String(d[labelKey]).replace("2019-", "").replace("2020-", "20/");
+      labels += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" fill="#94a3b8" font-size="10">${lbl}</text>`;
+    }
+  });
+  const grid = [0.25, 0.5, 0.75, 1].map(p => {
+    const y = padT + ch * (1 - p);
+    return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#293548" stroke-dasharray="3,3"/><text x="${padL - 6}" y="${y + 3}" text-anchor="end" fill="#94a3b8" font-size="10">${fmtShort(maxVal * p)}</text>`;
+  }).join("");
+  document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%">${grid}${bars}${labels}</svg>`;
+}
+
+function renderCities() {
+  const maxRev = DATA.cities[0].total_revenue;
+  document.getElementById("citiesTable").innerHTML = `<thead><tr><th>City</th><th>State</th><th class="num">Orders</th><th class="num">Revenue</th><th style="width:110px">Share</th></tr></thead><tbody>${DATA.cities.map(c => `<tr><td><strong>${c.city}</strong></td><td><span class="pill">${c.state_code}</span></td><td class="num">${fmtInt(c.total_orders)}</td><td class="num">${fmtMoney(c.total_revenue)}</td><td><div class="bar-bg"><div class="bar-fill" style="width:${(c.total_revenue / maxRev * 100).toFixed(1)}%"></div></div></td></tr>`).join("")}</tbody>`;
+}
+
+function renderBasket() {
+  document.getElementById("basketTable").innerHTML = `<thead><tr><th>Product A</th><th>Product B</th><th class="num">Co-Orders</th></tr></thead><tbody>${DATA.market_basket.map(b => `<tr><td>${b.product_a}</td><td>${b.product_b}</td><td class="num"><strong>${fmtInt(b.count)}</strong></td></tr>`).join("")}</tbody>`;
+}
+
+function renderProducts(cat = "ALL") {
+  const list = cat === "ALL" ? DATA.products : DATA.products.filter(p => p.category === cat);
+  const totalAll = DATA.summary.total_revenue; let running = 0;
+  document.getElementById("productsTable").innerHTML = `<thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Units</th><th class="num">Revenue</th><th class="num">Share %</th><th class="num">Cum. %</th></tr></thead><tbody>${list.map(p => { running += p.total_revenue; return `<tr><td><strong>${p.product_name}</strong></td><td><span class="pill">${p.category}</span></td><td class="num">${fmtMoney(p.list_price)}</td><td class="num">${fmtInt(p.total_units_sold)}</td><td class="num">${fmtMoney(p.total_revenue)}</td><td class="num">${(p.total_revenue / totalAll * 100).toFixed(2)}%</td><td class="num">${cat === "ALL" ? (running / totalAll * 100).toFixed(2) + "%" : "—"}</td></tr>`; }).join("")}</tbody>`;
+}
+
+function renderETL() {
+  const s = DATA.summary;
+  document.getElementById("etlStrip").innerHTML = [
+    { lbl: "Raw CSV Lines Read", val: fmtInt(s.raw_rows) },
+    { lbl: "Clean Loaded Rows", val: fmtInt(s.clean_rows) },
+    { lbl: "Blank Rows (,,,,,)", val: fmtInt(s.blank_rows) },
+    { lbl: "Repeated Header Rows", val: fmtInt(s.repeated_headers) },
+    { lbl: "Exact Duplicate Rows", val: fmtInt(s.exact_duplicates) }
+  ].map(b => `<div class="etl-box"><div class="val">${b.val}</div><div class="lbl">${b.lbl}</div></div>`).join("");
+}
+
+const sel = document.getElementById("categoryFilter");
+[...new Set(DATA.products.map(p => p.category))].sort().forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; sel.appendChild(o); });
+sel.addEventListener("change", e => renderProducts(e.target.value));
+
+renderKPIs(); renderBarSVG("monthlyChart", DATA.monthly, "year_month", "revenue", "#38bdf8");
+renderBarSVG("hourlyChart", DATA.hourly, "order_hour", "total_revenue", "#818cf8");
+renderCities(); renderBasket(); renderProducts(); renderETL();
+</script>
+</body>
+</html>
